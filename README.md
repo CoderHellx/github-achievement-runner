@@ -134,9 +134,12 @@ runner run --badge all --dry-run
 ```bash
 runner run --badge quickdraw
 runner run --badge yolo
-runner run --badge pull-shark --tier bronze
-runner run --badge pair --tier base
+runner run --badge pull-shark
+runner run --badge pair
 ```
+
+With no `--tier`, the tool checks how far you already are and aims for your **next** tier.
+Run the same command again later to go for the tier after that.
 
 Achievements can take a few minutes to show up on your profile.
 
@@ -154,13 +157,30 @@ merged elsewhere already count.
 
 ```
 runner run --badge [quickdraw|yolo|pull-shark|pair|all]
-           --tier  [base|bronze|silver|gold]     (default: base)
+           --tier  [next|base|bronze|silver|gold] (default: next)
            --delay 18                             (seconds between cycles, min 5)
            --dry-run                              (plan only, send nothing)
            --yes                                  (skip the "Start?" prompt)
 ```
 
-Prints a plan (cycles, writes, estimated time), asks for confirmation, then shows a progress bar.
+Before doing anything, it counts where you are and prints a plan like this, asks for
+confirmation, then shows a progress bar:
+
+```
+Badge                Have  Goal             Cycles  Writes  Est. time
+Quickdraw            1     all tiers done   0       0       –
+Pull Shark           19    silver (128)     109     545     ~55m
+Pair Extraordinaire  3     bronze (10)      7       35      ~3m 25s
+```
+
+- **`--tier next`** (the default) picks the first tier you haven't reached for each badge and does
+  exactly that many cycles. Badges with every tier done are skipped.
+- **`--tier bronze`** (or any tier) aims for that tier, doing nothing if you're already past it.
+- **Where "Have" comes from:** Pull Shark uses every merged PR you've authored on GitHub, so PRs
+  from your real projects count. Pair and Quickdraw count what this tool made (by title tag), since
+  co-authored PRs elsewhere can't be counted reliably. GitHub has no API for achievements
+  themselves, so the tool works from these counts.
+
 `--badge all` runs Quickdraw, then Pull Shark (which also earns YOLO), then Pair.
 Galaxy Brain is never part of `run`.
 
@@ -286,6 +306,7 @@ src/achievement_runner/
 ├── client.py           GitHubClient: REST + GraphQL, pacing, rate limits, dry-run
 ├── state.py            state.json checkpoint + remote progress
 ├── tiers.py            badge tiers
+├── planner.py          --tier next → cycles per badge
 └── runners/
     ├── base.py         owner check + shared PR pipeline + resume
     ├── quickdraw.py

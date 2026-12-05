@@ -35,6 +35,7 @@ runner --help               # CLI
 - `src/achievement_runner/client.py`: REST/GraphQL client, rate limits, dry-run
 - `src/achievement_runner/state.py`: `state.json` checkpoint + remote progress counts
 - `src/achievement_runner/tiers.py`: badges and tier targets
+- `src/achievement_runner/planner.py`: turns current counts + `--tier` into cycles per badge
 - `src/achievement_runner/runners/`: one module per badge; `base.py` holds the PR pipeline
 - `src/achievement_runner/cli.py`: typer commands
 - `tests/`: pytest; `tests/fakes.py` has the fake GitHub used by tests

@@ -23,11 +23,12 @@ from rich.table import Table
 from achievement_runner import __version__
 from achievement_runner.client import GitHubAPIError, GitHubClient
 from achievement_runner.config import ConfigError, Settings, load_settings
+from achievement_runner.planner import NEXT, PlanItem, build_plan
 from achievement_runner.runners import galaxy_brain as gb
 from achievement_runner.runners import pair_extraordinaire, pull_shark, quickdraw
 from achievement_runner.runners.base import RunnerContext, SafetyError, ensure_owner, recover_in_flight
 from achievement_runner.state import StateStore, reconcile, refresh_galaxy_answers, remote_counts
-from achievement_runner.tiers import BADGE_TITLES, Badge, Tier, highest_tier, next_tier, target_for
+from achievement_runner.tiers import BADGE_TITLES, Badge, Tier, highest_tier, next_tier
 
 app = typer.Typer(
     help="Earn GitHub achievements on your own sandbox repo, within GitHub's Acceptable Use Policy.",
@@ -44,6 +45,14 @@ class RunBadge(str, Enum):
     PULL_SHARK = "pull-shark"
     PAIR = "pair"
     ALL = "all"
+
+
+class TierChoice(str, Enum):
+    NEXT = "next"
+    BASE = "base"
+    BRONZE = "bronze"
+    SILVER = "silver"
+    GOLD = "gold"
 
 CALLS_PER_CYCLE = {Badge.QUICKDRAW: 2, Badge.PULL_SHARK: 8, Badge.PAIR: 8}
 SECONDS_PER_CALL = 1.5
@@ -187,7 +196,9 @@ def status() -> None:
 @app.command()
 def run(
     badge: RunBadge = typer.Option(..., "--badge", "-b", help="Badge to work on."),
-    tier: Tier = typer.Option(Tier.BASE, "--tier", "-t", help="Tier to reach."),
+    tier: TierChoice = typer.Option(
+        TierChoice.NEXT, "--tier", "-t", help="Tier to reach. 'next' = the first tier you haven't reached yet."
+    ),
     delay: float = typer.Option(18.0, "--delay", min=5.0, help="Seconds between cycles."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Log the planned writes without sending them."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt."),
@@ -213,18 +224,18 @@ def run(
                 reconcile(store, remote)
             recover_in_flight(ctx)
 
-            plan = _plan(badges, tier, store, int(remote["merged_prs_total"]))
+            goal = NEXT if tier is TierChoice.NEXT else Tier(tier.value)
+            plan = build_plan(badges, goal, dict(store.state.counts), int(remote["merged_prs_total"]))
             _print_plan(plan, delay, login, owner, repo, dry_run)
-            if not any(remaining for _, _, remaining in plan):
+            if not any(item.remaining for item in plan):
                 console.print("[green]Nothing to do: every requested tier is already reached.[/green]")
                 return
             if not dry_run and not yes:
                 typer.confirm("Start?", default=True, abort=True)
 
-            for b, local_target, remaining in plan:
-                if remaining <= 0:
-                    continue
-                _run_one(ctx, b, local_target, remaining, coauthor)
+            for item in plan:
+                if item.remaining > 0:
+                    _run_one(ctx, item.badge, item.local_target, item.remaining, coauthor)
 
         if dry_run:
             console.print(f"[cyan]Dry run finished: {len(client.dry_run_calls)} write(s) planned, none sent.[/cyan]")
@@ -232,34 +243,22 @@ def run(
             console.print("[green]Done.[/green] Achievements can take a few minutes to appear on your profile.")
 
 
-def _plan(badges: list[Badge], tier: Tier, store: StateStore, merged_total: int) -> list[tuple[Badge, int, int]]:
-    """(badge, target for the local counter, cycles remaining) for each requested badge."""
-    plan: list[tuple[Badge, int, int]] = []
-    for b in badges:
-        if b in (Badge.PULL_SHARK, Badge.YOLO):
-            local = store.state.count(Badge.PULL_SHARK)
-            if b is Badge.YOLO:
-                needed = 0 if (local or store.state.count(Badge.PAIR)) else 1
-            else:
-                # Pull Shark counts all merged PRs you authored, so only make up the difference.
-                needed = max(0, target_for(b, tier) - merged_total)
-            plan.append((Badge.PULL_SHARK if b is Badge.PULL_SHARK else Badge.YOLO, local + needed, needed))
-        else:
-            local = store.state.count(b)
-            target = target_for(b, tier)
-            plan.append((b, target, max(0, target - local)))
-    return plan
-
-
-def _print_plan(plan: list[tuple[Badge, int, int]], delay: float, login: str, owner: str, repo: str, dry_run: bool) -> None:
+def _print_plan(plan: list[PlanItem], delay: float, login: str, owner: str, repo: str, dry_run: bool) -> None:
     table = Table(title=f"Plan for {owner}/{repo} (token: {login}){' · DRY RUN' if dry_run else ''}")
-    for col in ("Badge", "Cycles", "Writes", "Est. time"):
+    for col in ("Badge", "Have", "Goal", "Cycles", "Writes", "Est. time"):
         table.add_column(col)
-    for b, _, remaining in plan:
-        calls = CALLS_PER_CYCLE.get(b, CALLS_PER_CYCLE[Badge.PULL_SHARK])
-        writes = remaining * (2 if b is Badge.QUICKDRAW else 5)
-        seconds = remaining * (calls * SECONDS_PER_CALL) + max(0, remaining - 1) * delay
-        table.add_row(BADGE_TITLES[b], str(remaining), str(writes), _duration(seconds))
+    for item in plan:
+        if item.all_done:
+            goal = "all tiers done"
+        else:
+            goal = f"{item.tier.value} ({item.target})" if item.tier else str(item.target)
+        calls = CALLS_PER_CYCLE.get(item.badge, CALLS_PER_CYCLE[Badge.PULL_SHARK])
+        writes = item.remaining * (2 if item.badge is Badge.QUICKDRAW else 5)
+        seconds = item.remaining * (calls * SECONDS_PER_CALL) + max(0, item.remaining - 1) * delay
+        table.add_row(
+            BADGE_TITLES[item.badge], str(item.current), goal, str(item.remaining), str(writes),
+            _duration(seconds) if item.remaining else "–",
+        )
     console.print(table)
 
 

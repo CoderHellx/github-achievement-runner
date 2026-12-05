@@ -48,6 +48,7 @@ src/achievement_runner/
 ├── client.py            GitHubClient: REST + GraphQL, pacing, rate-limit handling, dry-run
 ├── state.py             StateStore (state.json checkpoint) + remote progress queries
 ├── tiers.py             Badge / Tier enums and tier targets
+├── planner.py           --tier next / explicit tier → cycles per badge
 └── runners/
     ├── __init__.py
     ├── base.py          shared PR pipeline: branch → commit → PR → merge → delete branch
@@ -197,7 +198,7 @@ Entry point: `runner` (also `python -m achievement_runner`).
 
 ```
 runner status
-runner run --badge [quickdraw|yolo|pull-shark|pair|all] --tier [base|bronze|silver|gold]
+runner run --badge [quickdraw|yolo|pull-shark|pair|all] [--tier next|base|bronze|silver|gold]
            [--delay 18] [--dry-run] [--yes]
 runner discover [--repo owner/name ...] [--keyword TEXT] [--max-age 30] [--limit 20]
 runner ask --repo owner/name [--title TEXT] [--dry-run]
@@ -206,8 +207,14 @@ runner accept <discussion-url> [--dry-run]
 ```
 
 - `status`: table of each badge, current count, next tier, and remaining; plus pending/accepted Galaxy Brain answers.
-- `run`: prints the plan (cycles, estimated duration, mutation count), asks for confirmation unless `--yes`, then shows a rich progress bar. `all` runs quickdraw → pull-shark (covers YOLO) → pair. Galaxy Brain is never part of `run`.
-- `answer` / `ask`: show context, open `$EDITOR` (via `click.edit`), show a preview, require an explicit `y` before posting. Content shorter than 80 characters (answers) or 30 characters (question body) is rejected. A thread the user already commented on is refused.
+- `--tier next` (default): for each badge, read its current count, pick the first tier not yet
+  reached, and run exactly the cycles needed for it. A badge with every tier done is skipped.
+  An explicit tier runs `max(0, target - current)` cycles. "Current" means: Pull Shark = merged PRs
+  you authored anywhere on GitHub (the higher of that and the local count); Pair and Quickdraw = this
+  tool's tagged PRs/issues and local count; YOLO = 1 once any tool PR was merged. GitHub has no API
+  for achievements themselves, so the planner works from these counts (`planner.py`).
+- `run`: prints the plan (current count, goal tier, cycles, estimated duration, mutation count), asks for confirmation unless `--yes`, then shows a rich progress bar. `all` runs quickdraw → pull-shark (covers YOLO) → pair. Galaxy Brain is never part of `run`.
+- `answer` / `ask`: show context, open `$VISUAL`/`$EDITOR` (Notepad on Windows), show a preview, require an explicit `y` before posting. Content shorter than 80 characters (answers) or 30 characters (question body) is rejected. A thread the user already commented on is refused.
 - `accept`: only works on discussions the user authored; lists comments and asks which to mark.
 
 Exit codes: 0 success, 1 config/safety error, 2 GitHub API error, 130 interrupted.

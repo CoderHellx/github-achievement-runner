@@ -55,6 +55,22 @@ def test_pull_shark_plan_counts_existing_merged_prs(env: FakeGitHub) -> None:
     assert len(env.pulls) == 1  # 16 needed, 15 already merged
 
 
+def test_default_tier_is_next(env: FakeGitHub) -> None:
+    env.search_totals = {"author:me": 3}  # base (2) reached, bronze needs 16
+    result = runner.invoke(cli.app, ["run", "--badge", "pull-shark", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "bronze (16)" in result.output
+    assert "would repeat this cycle 12 more time" in result.output  # 13 needed, 1 planned
+
+
+def test_next_reports_nothing_to_do_when_all_tiers_done(env: FakeGitHub) -> None:
+    env.search_totals = {"author:me": 2000}
+    result = runner.invoke(cli.app, ["run", "--badge", "pull-shark", "--yes"])
+    assert result.exit_code == 0, result.output
+    assert "all tiers done" in result.output
+    assert env.mutations() == []
+
+
 def test_missing_token_is_config_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
