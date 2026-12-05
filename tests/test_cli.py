@@ -94,3 +94,85 @@ def test_missing_token_is_config_error(monkeypatch: pytest.MonkeyPatch, tmp_path
     result = runner.invoke(cli.app, ["status"])
     assert result.exit_code == 1
     assert "GITHUB_TOKEN" in result.output
+
+
+# ---------------------------------------------------------------------- discover picker
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+ANSWER_TEXT = "Here is a real, careful answer written by a person. " * 3
+
+
+def _discussion(number: int) -> dict:
+    return {
+        "id": f"D_{number}", "number": number, "title": f"Question {number}",
+        "url": f"https://github.com/org/proj/discussions/{number}",
+        "body": "How do I do this?", "bodyText": "How do I do this?",
+        "createdAt": (datetime.now(timezone.utc) - timedelta(days=number)).isoformat(),  # #1 newest, listed first
+        "locked": False, "author": {"login": "asker"},
+        "category": {"name": "Q&A", "isAnswerable": True}, "answer": None,
+        "comments": {"totalCount": 0, "nodes": []},
+    }
+
+
+@pytest.fixture
+def gb_env(env: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> dict:
+    seen: dict = {"posted": []}
+    threads = {1: _discussion(1), 2: _discussion(2)}
+
+    def handler(query: str, variables: dict) -> dict:
+        if "addDiscussionComment" in query:
+            seen["posted"].append(variables)
+            return {"addDiscussionComment": {"comment": {"id": "DC_1", "url": "https://github.com/org/proj/discussions/2#c"}}}
+        if "discussion(number" in query:
+            return {"repository": {"discussion": threads[variables["number"]]}}
+        if "discussions(first" in query:
+            return {"repository": {"nameWithOwner": "org/proj", "hasDiscussionsEnabled": True,
+                                   "discussions": {"nodes": list(threads.values())}}}
+        raise AssertionError(query)
+
+    env.graphql_handler = handler
+    monkeypatch.setattr(cli, "_edit", lambda template: ANSWER_TEXT + template)
+    return seen
+
+
+def test_discover_pick_answers_chosen_question(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj", "--min-gap", "0"], input="2\ny\n")
+    assert result.exit_code == 0, result.output
+    assert "Posted:" in result.output
+    assert gb_env["posted"] == [{"discussionId": "D_2", "body": ANSWER_TEXT.strip()}]
+
+
+def test_discover_enter_skips(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj"], input="\n")
+    assert result.exit_code == 0, result.output
+    assert "Skipped" in result.output
+    assert gb_env["posted"] == []
+
+
+def test_discover_bad_number_posts_nothing(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj"], input="7\n")
+    assert result.exit_code == 1
+    assert "isn't a number from 1 to 2" in result.output
+    assert gb_env["posted"] == []
+
+
+def test_discover_pick_declined_at_confirm_posts_nothing(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj"], input="1\nn\n")
+    assert result.exit_code != 0
+    assert gb_env["posted"] == []
+
+
+def test_discover_no_pick_only_lists(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj", "--no-pick"])
+    assert result.exit_code == 0, result.output
+    assert "runner answer <URL>" in result.output
+    assert gb_env["posted"] == []
+
+
+def test_discover_pick_dry_run_posts_nothing(gb_env: dict) -> None:
+    result = runner.invoke(cli.app, ["discover", "--repo", "org/proj", "--dry-run"], input="1\ny\n")
+    assert result.exit_code == 0, result.output
+    assert "Dry run: nothing was posted" in result.output
+    assert "Posted:" not in result.output
+    assert gb_env["posted"] == []

@@ -304,22 +304,39 @@ def discover(
     keyword: Optional[str] = typer.Option(None, "--keyword", "-k", help="Only threads mentioning this word."),
     max_age: int = typer.Option(30, "--max-age", help="Ignore threads older than this many days."),
     limit: int = typer.Option(20, "--limit", help="Maximum results."),
+    pick: bool = typer.Option(True, "--pick/--no-pick", help="After the list, ask which question to answer."),
+    min_gap: float = typer.Option(gb.DEFAULT_MIN_GAP, "--min-gap", min=0.0, help="Minimum seconds between your posts."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="If you pick a question, show what would be posted without posting."),
 ) -> None:
-    """Galaxy Brain: find unanswered Q&A discussions you could answer yourself."""
+    """Galaxy Brain: find unanswered Q&A discussions, then pick one to answer yourself."""
     settings = _settings()
-    with _errors(), _client(settings) as client:
+    with _errors(), _client(settings, dry_run=dry_run) as client:
         with console.status("Looking for unanswered questions…"):
             found = gb.discover(client, repo or None, keyword=keyword, max_age_days=max_age, limit=limit)
         if not found:
             console.print("No matching unanswered questions. Try --repo, a wider --max-age, or another --keyword.")
             return
         table = Table(title="Unanswered Q&A discussions")
+        table.add_column("#", justify="right")
         for col in ("Repo", "Title", "Replies", "Opened", "URL"):
             table.add_column(col, overflow="fold")
-        for c in found:
-            table.add_row(c.repo, c.title, str(c.replies), c.created_at.date().isoformat(), c.url)
+        for i, c in enumerate(found, 1):
+            table.add_row(str(i), c.repo, c.title, str(c.replies), c.created_at.date().isoformat(), c.url)
         console.print(table)
-        console.print("[dim]Answer one with:  runner answer <URL>[/dim]")
+        if not pick:
+            console.print("[dim]Answer one with:  runner answer <URL>[/dim]")
+            return
+
+        raw = typer.prompt(
+            f"Answer which one? (1-{len(found)}, or Enter to skip)", default="", show_default=False
+        ).strip()
+        if not raw:
+            console.print("[dim]Skipped. You can also answer later with:  runner answer <URL>[/dim]")
+            return
+        if not raw.isdigit() or not 1 <= int(raw) <= len(found):
+            raise gb.GalaxyBrainError(f"'{raw}' isn't a number from 1 to {len(found)}. Nothing was posted.")
+        store = StateStore(settings.state_file, read_only=dry_run)
+        _answer_flow(client, store, found[int(raw) - 1].url, min_gap)
 
 
 @app.command()
@@ -332,27 +349,35 @@ def answer(
     settings = _settings()
     with _errors(), _client(settings, dry_run=dry_run) as client:
         store = StateStore(settings.state_file, read_only=dry_run)
-        login = client.viewer_login()
-        discussion = gb.fetch_discussion(client, url)
-        gb.check_can_answer(discussion, login)
+        _answer_flow(client, store, url, min_gap)
 
-        console.print(Panel(Markdown(discussion["body"] or "_(no body)_"), title=discussion["title"], subtitle=discussion["url"]))
-        for comment in discussion["comments"]["nodes"]:
-            who = (comment.get("author") or {}).get("login", "ghost")
-            console.print(Panel(Markdown(comment["body"]), title=f"reply from {who}", border_style="dim"))
 
-        template = (
-            "\n\n#~ Write your answer above. Lines starting with #~ are removed.\n"
-            f"#~ Question: {discussion['title']}\n#~ {discussion['url']}\n"
-        )
-        body = gb.validate_text(_edit(template), gb.MIN_ANSWER_CHARS)
-        console.print(Panel(Markdown(body), title="Your answer (preview)", border_style="cyan"))
-        typer.confirm("Post this answer?", default=False, abort=True)
-        _hourly_check_in(store)
-        _wait_for_gap(store, min_gap)
-        comment = gb.post_answer(client, store, discussion, body)
-        console.print(f"[green]Posted:[/green] {comment['url']}")
-        console.print("[dim]It counts toward Galaxy Brain once the asker accepts it. Check with: runner status[/dim]")
+def _answer_flow(client: GitHubClient, store: StateStore, url: str, min_gap: float) -> None:
+    """Show the thread, collect a human-written answer in the editor, confirm, post."""
+    login = client.viewer_login()
+    discussion = gb.fetch_discussion(client, url)
+    gb.check_can_answer(discussion, login)
+
+    console.print(Panel(Markdown(discussion["body"] or "_(no body)_"), title=discussion["title"], subtitle=discussion["url"]))
+    for comment in discussion["comments"]["nodes"]:
+        who = (comment.get("author") or {}).get("login", "ghost")
+        console.print(Panel(Markdown(comment["body"]), title=f"reply from {who}", border_style="dim"))
+
+    template = (
+        "\n\n#~ Write your answer above. Lines starting with #~ are removed.\n"
+        f"#~ Question: {discussion['title']}\n#~ {discussion['url']}\n"
+    )
+    body = gb.validate_text(_edit(template), gb.MIN_ANSWER_CHARS)
+    console.print(Panel(Markdown(body), title="Your answer (preview)", border_style="cyan"))
+    typer.confirm("Post this answer?", default=False, abort=True)
+    _hourly_check_in(store)
+    _wait_for_gap(store, min_gap)
+    comment = gb.post_answer(client, store, discussion, body)
+    if client.dry_run:
+        console.print(f"[cyan]Dry run: nothing was posted.[/cyan] Your answer would have gone to {discussion['url']}")
+        return
+    console.print(f"[green]Posted:[/green] {comment['url']}")
+    console.print("[dim]It counts toward Galaxy Brain once the asker accepts it. Check with: runner status[/dim]")
 
 
 @app.command()
@@ -380,7 +405,10 @@ def ask(
         _hourly_check_in(store)
         _wait_for_gap(store, min_gap)
         discussion = gb.create_question(client, store, owner, name, title.strip(), body)
-        console.print(f"[green]Posted:[/green] {discussion['url']}")
+        if client.dry_run:
+            console.print(f"[cyan]Dry run: nothing was posted.[/cyan] Your question would have gone to {repo}.")
+        else:
+            console.print(f"[green]Posted:[/green] {discussion['url']}")
 
 
 @app.command()
@@ -406,7 +434,10 @@ def accept(
         chosen = comments[choice - 1]
         typer.confirm(f"Mark reply {choice} as the answer?", default=True, abort=True)
         gb.accept_answer(client, chosen["id"])
-        console.print("[green]Answer accepted.[/green]")
+        if client.dry_run:
+            console.print("[cyan]Dry run: nothing was changed.[/cyan]")
+        else:
+            console.print("[green]Answer accepted.[/green]")
 
 
 if __name__ == "__main__":

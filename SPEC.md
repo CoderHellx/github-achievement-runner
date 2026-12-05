@@ -67,7 +67,7 @@ saving the checkpoint after every completed cycle.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `GITHUB_TOKEN` | yes | Fine-grained PAT. For runners: scoped to the sandbox repo with Contents, Issues, Pull requests (read/write) and Metadata (read). For Galaxy Brain: Discussions (read/write) on repos you post in (or a classic token with `public_repo` for answering in public repos you don't own). |
+| `GITHUB_TOKEN` | yes | Fine-grained PAT. For runners: scoped to the sandbox repo with Contents, Issues, Pull requests (read/write) and Metadata (read). For co-op Galaxy Brain in your own sandbox: add Discussions (read/write). For answering in other people's public repos: a classic token with `public_repo`, set only in the shell (an environment variable overrides `.env`), because fine-grained tokens can't write to repos the user isn't a member of. |
 | `TARGET_OWNER` | for runners | Owner of the sandbox repo. Must equal the token's login. |
 | `TARGET_REPO` | for runners | Sandbox repo name. |
 | `COAUTHOR_NAME` | for `pair` | Co-author display name. |
@@ -202,6 +202,7 @@ runner status
 runner run --badge [quickdraw|yolo|pull-shark|pair|all] [--tier next|base|bronze|silver|gold]
            [--delay 18] [--dry-run] [--yes]
 runner discover [--repo owner/name ...] [--keyword TEXT] [--max-age 30] [--limit 20]
+                [--pick/--no-pick] [--min-gap 30] [--dry-run]
 runner ask --repo owner/name [--title TEXT] [--dry-run]
 runner answer <discussion-url> [--min-gap 30] [--dry-run]
 runner accept <discussion-url> [--dry-run]
@@ -215,6 +216,7 @@ runner accept <discussion-url> [--dry-run]
   tool's tagged PRs/issues and local count (Pull Shark also adds `EXTRA_MERGED_PRS`); YOLO = 1 once any tool PR was merged. GitHub has no API
   for achievements themselves, so the planner works from these counts (`planner.py`).
 - `run`: prints the plan (current count, goal tier, cycles, estimated duration, mutation count), asks for confirmation unless `--yes`, then shows a rich progress bar. `all` runs quickdraw → pull-shark (covers YOLO) → pair. Galaxy Brain is never part of `run`.
+- `discover`: numbered table, then (unless `--no-pick`) prompts for a number; a valid number runs the same flow as `answer` on that URL, Enter skips, anything else is refused. It never posts without the editor + confirm steps below.
 - `answer` / `ask`: show context, open `$VISUAL`/`$EDITOR` (Notepad on Windows), show a preview, require an explicit `y` before posting. Content shorter than 80 characters (answers) or 30 characters (question body) is rejected. A thread the user already commented on is refused.
 - `accept`: only works on discussions the user authored; lists comments and asks which to mark.
 

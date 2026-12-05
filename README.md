@@ -85,10 +85,12 @@ At <https://github.com/settings/personal-access-tokens>, create a token:
 - **Permissions:** Contents (read/write), Issues (read/write), Pull requests (read/write),
   Metadata (read), and Discussions (read/write) if you'll use co-op mode
 
-To **answer questions in other people's public repos** (solo Galaxy Brain), a fine-grained
-token scoped to your sandbox can't post there. Use a separate token for that, either a
-fine-grained token with "All repositories" + Discussions (read/write), or a classic token with
-`public_repo`. Keep it in a different `.env` or pass it with `GITHUB_TOKEN=... runner answer ...`.
+To **answer questions in other people's public repos** (solo Galaxy Brain), you need a separate
+**classic** token with the `public_repo` scope
+(<https://github.com/settings/tokens>, "Generate new token (classic)", short expiry). Fine-grained
+tokens can't write to repos owned by someone else unless you're a member. Don't put it in `.env`:
+set it only in the terminal where you run `discover` / `answer`, e.g. in PowerShell
+`$env:GITHUB_TOKEN = "ghp_..."`. A value set in the terminal wins over `.env`.
 
 ### 3. Install
 
@@ -200,11 +202,17 @@ Stop any time with **Ctrl+C**. Run the same command again to pick up where you l
 
 ```
 runner discover [--repo owner/name ...] [--keyword TEXT] [--max-age 30] [--limit 20]
+                [--pick/--no-pick] [--min-gap 30] [--dry-run]
 ```
 
 Lists unanswered Q&A discussions you could answer. By default it searches repos you've starred or
 contributed to, because those are projects you know. It skips threads that are locked, already
 answered, older than `--max-age` days, started by you, already replied to by you, or very busy.
+
+The list is numbered. Afterwards it asks **"Answer which one?"**: type a number to go straight into
+the same flow as `runner answer` (question shown, editor opens, preview, confirm), or press Enter
+to skip. You still write and approve every answer; the number only saves copying the URL.
+`--no-pick` just prints the list, and `--dry-run` runs the whole flow without posting.
 
 ### `runner answer <discussion-url>`
 
@@ -234,8 +242,8 @@ activity the AUP prohibits. So the tool supports two honest ways:
 ### Solo: help real people
 
 ```bash
-runner discover --keyword asyncio
-runner answer https://github.com/some-org/some-project/discussions/1234
+runner discover --keyword asyncio     # pick a number from the list to answer it
+runner answer https://github.com/some-org/some-project/discussions/1234   # or answer by URL
 runner status        # later: see which answers were accepted
 ```
 
