@@ -71,6 +71,23 @@ def test_next_reports_nothing_to_do_when_all_tiers_done(env: FakeGitHub) -> None
     assert env.mutations() == []
 
 
+def test_extra_merged_prs_is_added_to_search_count(env: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.search_totals = {"author:me": 16}
+    monkeypatch.setenv("EXTRA_MERGED_PRS", "20")
+    result = runner.invoke(cli.app, ["run", "--badge", "pull-shark", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert "36" in result.output and "silver (128)" in result.output
+    assert "would repeat this cycle 91 more time" in result.output  # 92 needed, 1 planned
+
+
+@pytest.mark.parametrize("value", ["abc", "-5"])
+def test_extra_merged_prs_must_be_non_negative_number(env: FakeGitHub, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("EXTRA_MERGED_PRS", value)
+    result = runner.invoke(cli.app, ["run", "--badge", "pull-shark", "--dry-run"])
+    assert result.exit_code == 1
+    assert "EXTRA_MERGED_PRS" in result.output or "extra_merged_prs" in result.output
+
+
 def test_missing_token_is_config_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)

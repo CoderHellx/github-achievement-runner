@@ -180,6 +180,7 @@ Pair Extraordinaire  3     bronze (10)      7       35      ~3m 25s
   from your real projects count. Pair and Quickdraw count what this tool made (by title tag), since
   co-authored PRs elsewhere can't be counted reliably. GitHub has no API for achievements
   themselves, so the tool works from these counts.
+- **If "Have" is too low for Pull Shark**, see [Pull Shark shows fewer PRs than I have](#pull-shark-shows-fewer-prs-than-i-have).
 
 `--badge all` runs Quickdraw, then Pull Shark (which also earns YOLO), then Pair.
 Galaxy Brain is never part of `run`.
@@ -364,6 +365,22 @@ worked on the commit. Use a real collaborator.
 **YOLO didn't show up.**
 GitHub hasn't documented the exact rule. Some reports say a review has to be requested and then
 skipped. Check again after a few minutes; if it's still missing, open an issue.
+
+### Pull Shark shows fewer PRs than I have
+
+GitHub search only finds merged PRs in repos your token can read. A token scoped to your sandbox
+can't see private repos, and PRs in **deleted** repos can't be found by any token, even though
+they still count toward your badge. Two fixes:
+
+- Use a token that can read your other repos (fewer missing, but deleted repos still won't show up).
+- Add the missing number to `.env`, and the tool adds it to what search finds:
+
+  ```dotenv
+  EXTRA_MERGED_PRS=20
+  ```
+
+  `runner status` shows both numbers separately. The tool can't verify this number, so use
+  your own best count.
 
 **I deleted `state.json`.**
 That's fine. Counts are rebuilt from the `[pull-shark]` / `[pair]` / `[quickdraw]` title tags on

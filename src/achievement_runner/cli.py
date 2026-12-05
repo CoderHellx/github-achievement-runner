@@ -142,6 +142,11 @@ def _main(
         raise typer.Exit()
 
 
+def _merged_total(settings: Settings, remote: dict) -> int:
+    """Merged PRs for Pull Shark: what search sees plus the user's EXTRA_MERGED_PRS."""
+    return int(remote["merged_prs_total"]) + settings.extra_merged_prs
+
+
 # ---------------------------------------------------------------------- status
 
 
@@ -161,7 +166,7 @@ def status() -> None:
         counts = {
             Badge.QUICKDRAW: store.state.count(Badge.QUICKDRAW),
             Badge.YOLO: 1 if store.state.count(Badge.PULL_SHARK) or store.state.count(Badge.PAIR) else 0,
-            Badge.PULL_SHARK: int(remote["merged_prs_total"]),
+            Badge.PULL_SHARK: _merged_total(settings, remote),
             Badge.PAIR: store.state.count(Badge.PAIR),
             Badge.GALAXY_BRAIN: accepted,
         }
@@ -179,10 +184,11 @@ def status() -> None:
                 str(nxt[1] - count) if nxt else "0",
             )
         console.print(table)
+        extra = f" + {settings.extra_merged_prs} from EXTRA_MERGED_PRS" if settings.extra_merged_prs else ""
         console.print(
-            "[dim]Pull Shark counts every merged PR you authored on GitHub "
-            f"({remote[Badge.PULL_SHARK.value]} were made by this tool). "
-            "Search results can lag a minute or two.[/dim]"
+            f"[dim]Pull Shark: {remote['merged_prs_total']} merged PRs found by GitHub search{extra}; "
+            f"{remote[Badge.PULL_SHARK.value]} were made by this tool. Search only sees repos your token "
+            "can read and can lag a minute or two.[/dim]"
         )
         if pending:
             console.print(f"[dim]Galaxy Brain: {pending} answer(s) still waiting for the asker to accept.[/dim]")
@@ -225,7 +231,7 @@ def run(
             recover_in_flight(ctx)
 
             goal = NEXT if tier is TierChoice.NEXT else Tier(tier.value)
-            plan = build_plan(badges, goal, dict(store.state.counts), int(remote["merged_prs_total"]))
+            plan = build_plan(badges, goal, dict(store.state.counts), _merged_total(settings, remote))
             _print_plan(plan, delay, login, owner, repo, dry_run)
             if not any(item.remaining for item in plan):
                 console.print("[green]Nothing to do: every requested tier is already reached.[/green]")

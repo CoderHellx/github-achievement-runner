@@ -23,6 +23,8 @@ class Settings(BaseModel):
     coauthor_name: str | None = None
     coauthor_email: str | None = None
     state_file: Path = Field(default=Path("state.json"))
+    # Merged PRs GitHub search can't see (private repos the token can't read, deleted repos).
+    extra_merged_prs: int = Field(default=0, ge=0)
 
     @field_validator("target_owner", "target_repo", "coauthor_name", "coauthor_email", mode="before")
     @classmethod
@@ -69,6 +71,17 @@ def load_settings(env_file: str | os.PathLike[str] | None = ".env") -> Settings:
             coauthor_name=os.environ.get("COAUTHOR_NAME"),
             coauthor_email=os.environ.get("COAUTHOR_EMAIL"),
             state_file=Path(os.environ.get("RUNNER_STATE_FILE") or "state.json"),
+            extra_merged_prs=_int_env("EXTRA_MERGED_PRS"),
         )
     except ValueError as exc:  # pydantic ValidationError subclasses ValueError
         raise ConfigError(str(exc)) from exc
+
+
+def _int_env(name: str) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return 0
+    try:
+        return int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a whole number, got {raw!r}") from None

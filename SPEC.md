@@ -73,6 +73,7 @@ saving the checkpoint after every completed cycle.
 | `COAUTHOR_NAME` | for `pair` | Co-author display name. |
 | `COAUTHOR_EMAIL` | for `pair` | An email linked to the co-author's GitHub account; prefer `ID+login@users.noreply.github.com`. |
 | `RUNNER_STATE_FILE` | no | Path to the checkpoint, default `state.json`. |
+| `EXTRA_MERGED_PRS` | no | Whole number ≥ 0, default 0. Merged PRs GitHub search can't see (private repos the token can't read, deleted repos); added to the Pull Shark count. Not verified: it's the user's own figure. |
 
 The token is never logged, never written to `state.json`, and redacted from error messages.
 
@@ -211,7 +212,7 @@ runner accept <discussion-url> [--dry-run]
   reached, and run exactly the cycles needed for it. A badge with every tier done is skipped.
   An explicit tier runs `max(0, target - current)` cycles. "Current" means: Pull Shark = merged PRs
   you authored anywhere on GitHub (the higher of that and the local count); Pair and Quickdraw = this
-  tool's tagged PRs/issues and local count; YOLO = 1 once any tool PR was merged. GitHub has no API
+  tool's tagged PRs/issues and local count (Pull Shark also adds `EXTRA_MERGED_PRS`); YOLO = 1 once any tool PR was merged. GitHub has no API
   for achievements themselves, so the planner works from these counts (`planner.py`).
 - `run`: prints the plan (current count, goal tier, cycles, estimated duration, mutation count), asks for confirmation unless `--yes`, then shows a rich progress bar. `all` runs quickdraw → pull-shark (covers YOLO) → pair. Galaxy Brain is never part of `run`.
 - `answer` / `ask`: show context, open `$VISUAL`/`$EDITOR` (Notepad on Windows), show a preview, require an explicit `y` before posting. Content shorter than 80 characters (answers) or 30 characters (question body) is rejected. A thread the user already commented on is refused.
