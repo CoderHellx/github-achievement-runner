@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "github-achievement-runner"
+version = "0.1.0"
+description = "Rate-limit-aware CLI for earning GitHub achievements on your own sandbox repo, within GitHub's Acceptable Use Policy."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "CoderHellx" }]
+keywords = ["github", "achievements", "cli", "rate-limit"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "httpx>=0.27",
+    "typer>=0.12",
+    "rich>=13.7",
+    "pydantic>=2.6",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+runner = "achievement_runner.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/CoderHellx/github-achievement-runner"
+Issues = "https://github.com/CoderHellx/github-achievement-runner/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/achievement_runner"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
